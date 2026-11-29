@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# REA launcher — works from the repo without global install
+set -euo pipefail
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+export PYTHONPATH="${ROOT}:${PYTHONPATH:-}"
+exec python3 -m cli.rea_cli.main "$@"
