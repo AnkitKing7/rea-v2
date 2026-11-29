@@ -1,7 +1,4 @@
-# Upload a ZIP (e.g. REA-v2-Ultimate-AnkitCoder.zip) to repo root.
-# This workflow extracts it into the repository.
-# Mobile-friendly: one ZIP upload → full folder tree.
-
+# Upload any *.zip to repo root → extract into tree → commit + push
 name: Unzip uploaded archive
 
 on:
@@ -17,31 +14,51 @@ jobs:
   unzip:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          fetch-depth: 0
 
       - name: Find and extract ZIP
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          set -e
+          set -euo pipefail
+
           ZIP=$(ls -1 *.zip 2>/dev/null | head -1 || true)
-          if [ -z "$ZIP" ]; then
+          if [ -z "${ZIP}" ]; then
             echo "No zip in repo root — skip"
             exit 0
           fi
-          echo "Extracting $ZIP"
-          unzip -o "$ZIP" -d _extracted
-          # If zip contains a single top folder, lift contents to repo root
-          if [ "\( (ls -A _extracted | wc -l)" = "1" ] && [ -d "_extracted/ \)(ls _extracted)" ]; then
-            TOP="_extracted/$(ls _extracted)"
-            cp -a "$TOP"/. .
+
+          echo "Extracting: ${ZIP}"
+          rm -rf _extracted
+          mkdir -p _extracted
+          unzip -o "${ZIP}" -d _extracted
+
+          COUNT=$(find _extracted -mindepth 1 -maxdepth 1 | wc -l)
+          FIRST=$(find _extracted -mindepth 1 -maxdepth 1 | head -1)
+          if [ "\( {COUNT}" = "1" ] && [ -d " \){FIRST}" ]; then
+            echo "Lifting contents from \( (basename " \){FIRST}")"
+            cp -a "${FIRST}/." .
           else
             cp -a _extracted/. .
           fi
           rm -rf _extracted
-          rm -f "$ZIP"
+          rm -f "${ZIP}"
+
           git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
           git add -A
-          git status
-          git diff --staged --quiet && echo "No changes" && exit 0
-          git commit -m "chore: extract $ZIP into repository"
-          git push
+          if git diff --staged --quiet; then
+            echo "No changes to commit"
+            exit 0
+          fi
+
+          git commit -m "chore: extract ${ZIP} into repository"
+
+          BRANCH="${GITHUB_REF_NAME:-main}"
+          echo "Pushing to origin ${BRANCH}"
+          git push origin "HEAD:${BRANCH}"
