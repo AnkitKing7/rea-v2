@@ -1,4 +1,3 @@
-# Upload any *.zip to repo root → extract into tree → commit + push
 name: Unzip uploaded archive
 
 on:
@@ -21,8 +20,6 @@ jobs:
           fetch-depth: 0
 
       - name: Find and extract ZIP
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
 
@@ -37,14 +34,30 @@ jobs:
           mkdir -p _extracted
           unzip -o "${ZIP}" -d _extracted
 
+          # Never import nested .git from archive
+          find _extracted -name .git -type d -print0 | xargs -0 rm -rf 2>/dev/null || true
+
           COUNT=$(find _extracted -mindepth 1 -maxdepth 1 | wc -l)
-          FIRST=$(find _extracted -mindepth 1 -maxdepth 1 | head -1)
-          if [ "\( {COUNT}" = "1" ] && [ -d " \){FIRST}" ]; then
-            echo "Lifting contents from \( (basename " \){FIRST}")"
-            cp -a "${FIRST}/." .
+          FIRST=$(find _extracted -mindepth 1 -maxdepth 1 | head -1 || true)
+
+          copy_tree() {
+            local SRC="$1"
+            shopt -s dotglob nullglob
+            for item in "$SRC"/* "$SRC"/.[!.]* "$SRC"/..?*; do
+              [ -e "$item" ] || continue
+              base=$(basename "$item")
+              [ "$base" = ".git" ] && continue
+              cp -a "$item" .
+            done
+          }
+
+          if [ "\( {COUNT}" = "1" ] && [ -n " \){FIRST}" ] && [ -d "${FIRST}" ]; then
+            echo "Lifting from \( (basename " \){FIRST}")"
+            copy_tree "${FIRST}"
           else
-            cp -a _extracted/. .
+            copy_tree "_extracted"
           fi
+
           rm -rf _extracted
           rm -f "${ZIP}"
 
@@ -58,7 +71,5 @@ jobs:
           fi
 
           git commit -m "chore: extract ${ZIP} into repository"
-
           BRANCH="${GITHUB_REF_NAME:-main}"
-          echo "Pushing to origin ${BRANCH}"
           git push origin "HEAD:${BRANCH}"
